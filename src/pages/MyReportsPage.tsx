@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { NotificationCenter } from '../components/NotificationCenter';
 import { ReportCard } from '../components/ReportCard';
+import { getMissingFirebaseEnvKeys } from '../config/firebase';
 import { CLAIM_STATUS_LABELS } from '../lib/verificationWorkflow';
 import type { AuthUserSummary } from '../services/authService';
 import { updateReportStatus } from '../services/reportService';
@@ -180,8 +181,13 @@ export function MyReportsPage({
           </p>
           <p className="mt-1 text-xs text-amber-200/90">
             Showing sample user cases and local session updates. Configure{' '}
-            <code>.env.local</code> to persist reports, claims, and notifications to
-            Firestore.
+            <code>.env.local</code> (local) or Vercel{' '}
+            <strong>Environment Variables</strong> (hosted) to persist reports, claims,
+            and notifications to Firestore.
+          </p>
+          <p className="mt-1.5 text-[11px] text-amber-300/90">
+            Missing in this build:{' '}
+            <code>{getMissingFirebaseEnvKeys().join(', ') || 'Unknown'}</code>
           </p>
         </div>
       ) : null}

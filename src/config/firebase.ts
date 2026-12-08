@@ -63,6 +63,33 @@ export function isFirebaseConfigured(): boolean {
   return readFirebaseEnv() !== null;
 }
 
+/**
+ * Returns the names of required Firebase environment variables that are empty
+ * or still using placeholder values in the current build (exposes key names only).
+ */
+export function getMissingFirebaseEnvKeys(): string[] {
+  const missing: string[] = [];
+  const apiKey = import.meta.env.VITE_FIREBASE_API_KEY?.trim() ?? '';
+  const authDomain = import.meta.env.VITE_FIREBASE_AUTH_DOMAIN?.trim() ?? '';
+  const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID?.trim() ?? '';
+  const appId = import.meta.env.VITE_FIREBASE_APP_ID?.trim() ?? '';
+
+  if (!apiKey || apiKey.startsWith('your-')) {
+    missing.push('VITE_FIREBASE_API_KEY');
+  }
+  if (!authDomain) {
+    missing.push('VITE_FIREBASE_AUTH_DOMAIN');
+  }
+  if (!projectId || projectId.startsWith('your-')) {
+    missing.push('VITE_FIREBASE_PROJECT_ID');
+  }
+  if (!appId) {
+    missing.push('VITE_FIREBASE_APP_ID');
+  }
+
+  return missing;
+}
+
 export function isEmulatorMode(): boolean {
   return import.meta.env.VITE_USE_FIREBASE_EMULATORS === 'true' && import.meta.env.DEV;
 }

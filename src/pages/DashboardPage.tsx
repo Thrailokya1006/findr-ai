@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { FilterBar } from '../components/FilterBar';
 import { ReportCard } from '../components/ReportCard';
+import { getMissingFirebaseEnvKeys } from '../config/firebase';
 import { QUERY_LIMITS } from '../config/scoring';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import type { ItemReport, SearchFilters } from '../types';
@@ -128,9 +129,14 @@ export function DashboardPage({
           </p>
           <p className="mt-1 text-xs leading-relaxed text-amber-200/90">
             Displaying clearly labelled <strong>Sample Data</strong> so you can test
-            filtering, matching, and verification flows locally. Add{' '}
-            <code>.env.local</code> with your Firebase credentials to switch to live Cloud
-            Firestore and Gemini AI Logic.
+            filtering, matching, and verification flows locally. Add your Firebase
+            credentials in <code>.env.local</code> (local) or Vercel{' '}
+            <strong>Environment Variables</strong> (hosted, then redeploy without build
+            cache) to switch to live Cloud Firestore and Gemini AI Logic.
+          </p>
+          <p className="mt-1.5 text-[11px] text-amber-300/90">
+            Missing in this build:{' '}
+            <code>{getMissingFirebaseEnvKeys().join(', ') || 'Unknown'}</code>
           </p>
         </div>
       ) : null}

@@ -1,5 +1,6 @@
 import { LogIn, ShieldAlert } from 'lucide-react';
 import { ReportForm } from '../components/ReportForm';
+import { getMissingFirebaseEnvKeys } from '../config/firebase';
 import type { AuthUserSummary } from '../services/authService';
 import { createReport } from '../services/reportService';
 import type { ItemReport, ReportType, VerificationQuestionSecret } from '../types';
@@ -70,8 +71,14 @@ export function ReportPage({
                 : 'Firebase is not configured yet'}
             </p>
             <p className="mt-1 text-xs text-amber-200/90">
-              Add your Firebase Web App credentials in <code>.env.local</code> to persist
-              reports and compressed item photos to Cloud Firestore.
+              Add your Firebase Web App credentials in <code>.env.local</code> (local) or
+              Vercel <strong>Environment Variables</strong> (hosted, then redeploy without
+              build cache) to persist reports and compressed item photos to Cloud
+              Firestore.
+            </p>
+            <p className="mt-1.5 text-[11px] text-amber-300/90">
+              Missing in this build:{' '}
+              <code>{getMissingFirebaseEnvKeys().join(', ') || 'Unknown'}</code>
             </p>
           </div>
         </div>
