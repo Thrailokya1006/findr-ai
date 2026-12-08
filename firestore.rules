@@ -1,0 +1,312 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidReportType(value) {
+      return value in ['lost', 'found'];
+    }
+
+    function isValidStatus(value) {
+      return value in ['open', 'claim_pending', 'returned', 'archived'];
+    }
+
+    function isValidCategory(value) {
+      return value in [
+        'electronics',
+        'wallet_id',
+        'keys',
+        'bag_luggage',
+        'jewelry_watch',
+        'clothing_accessories',
+        'documents',
+        'pets',
+        'other'
+      ];
+    }
+
+    function allowedPublicReportKeys() {
+      return [
+        'type',
+        'status',
+        'title',
+        'description',
+        'category',
+        'locationText',
+        'eventDate',
+        'colors',
+        'brand',
+        'tags',
+        'imageUrl',
+        'imageStoragePath',
+        'imageHash',
+        'aiCharacteristics',
+        'reporterId',
+        'reporterDisplayName',
+        'hasVerificationQuestions',
+        'verificationPrompts',
+        'activeClaimId',
+        'createdAt',
+        'updatedAt'
+      ];
+    }
+
+    function isValidImageUrl(value) {
+      return value == null
+        || (
+          value is string
+          && value.size() <= 450000
+          && (
+            value.matches('^data:image/(jpeg|png|webp);base64,.*')
+            || value.matches('^https://.*')
+          )
+        );
+    }
+
+    function isValidPublicReportCreate(data) {
+      return data.keys().hasOnly(allowedPublicReportKeys())
+        && data.keys().hasAll([
+          'type',
+          'status',
+          'title',
+          'description',
+          'category',
+          'locationText',
+          'eventDate',
+          'colors',
+          'tags',
+          'reporterId',
+          'reporterDisplayName',
+          'hasVerificationQuestions',
+          'verificationPrompts',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidReportType(data.type)
+        && data.status == 'open'
+        && isValidCategory(data.category)
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 100
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 1500
+        && data.locationText is string && data.locationText.size() >= 2 && data.locationText.size() <= 120
+        && data.eventDate is string && data.eventDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.colors is list && data.colors.size() <= 6
+        && data.tags is list && data.tags.size() <= 10
+        && (!('imageUrl' in data) || isValidImageUrl(data.imageUrl))
+        && (!('imageStoragePath' in data) || data.imageStoragePath == null || (data.imageStoragePath is string && data.imageStoragePath.size() <= 300))
+        && data.reporterId == request.auth.uid
+        && data.reporterDisplayName is string && data.reporterDisplayName.size() >= 1 && data.reporterDisplayName.size() <= 60
+        && data.hasVerificationQuestions is bool
+        && data.verificationPrompts is list && data.verificationPrompts.size() <= 5
+        && (!('activeClaimId' in data) || data.activeClaimId == null)
+        && !('expectedAnswer' in data)
+        && !('expectedAnswers' in data)
+        && !('reporterEmail' in data)
+        && !('reporterPhone' in data);
+    }
+
+    function isValidReportStatusTransition(prevStatus, nextStatus) {
+      return (prevStatus == 'open' && nextStatus in ['claim_pending', 'returned', 'archived'])
+        || (prevStatus == 'claim_pending' && nextStatus in ['open', 'returned'])
+        || (prevStatus == 'returned' && nextStatus == 'archived');
+    }
+
+    // Public Lost & Found reports (sensitive verification answers & personal contact info excluded)
+    match /reports/{reportId} {
+      allow read: if true;
+
+      allow create: if isSignedIn()
+        && isValidPublicReportCreate(request.resource.data);
+
+      allow update: if isSignedIn()
+        && resource.data.reporterId == request.auth.uid
+        && request.resource.data.keys().hasOnly(allowedPublicReportKeys())
+        && request.resource.data.reporterId == resource.data.reporterId
+        && request.resource.data.type == resource.data.type
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (!('imageUrl' in request.resource.data) || isValidImageUrl(request.resource.data.imageUrl))
+        && isValidStatus(request.resource.data.status)
+        && (
+          request.resource.data.status == resource.data.status
+          || isValidReportStatusTransition(resource.data.status, request.resource.data.status)
+        );
+
+      allow delete: if isSignedIn()
+        && resource.data.reporterId == request.auth.uid;
+    }
+
+    // Private ownership verification answers: strictly isolated to the report owner (finder)
+    match /privateVerifications/{reportId} {
+      allow read: if isSignedIn()
+        && resource.data.finderId == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly([
+          'reportId',
+          'finderId',
+          'questions',
+          'createdAt',
+          'updatedAt'
+        ])
+        && request.resource.data.reportId == reportId
+        && request.resource.data.finderId == request.auth.uid
+        && get(/databases/$(database)/documents/reports/$(reportId)).data.reporterId == request.auth.uid;
+
+      allow update: if isSignedIn()
+        && resource.data.finderId == request.auth.uid
+        && request.resource.data.finderId == resource.data.finderId
+        && request.resource.data.reportId == resource.data.reportId;
+
+      allow delete: if isSignedIn()
+        && resource.data.finderId == request.auth.uid;
+    }
+
+    // Ownership claims: strictly readable by claimant or finder; server-enforced creation & transitions
+    match /claims/{claimId} {
+      allow read: if isSignedIn()
+        && (resource.data.claimantId == request.auth.uid || resource.data.finderId == request.auth.uid);
+
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly([
+          'reportId',
+          'finderId',
+          'claimantId',
+          'claimantDisplayName',
+          'status',
+          'answers',
+          'claimantNote',
+          'followUpNote',
+          'reviewerNote',
+          'reviewMode',
+          'createdAt',
+          'updatedAt'
+        ])
+        && claimId == request.resource.data.reportId + '_' + request.auth.uid
+        && request.resource.data.claimantId == request.auth.uid
+        && request.resource.data.finderId != request.auth.uid
+        && request.resource.data.status == 'submitted'
+        && request.resource.data.reviewMode == 'manual_finder_review'
+        && request.resource.data.reviewerNote == null
+        && request.resource.data.answers is list
+        && request.resource.data.answers.size() >= 1
+        && request.resource.data.answers.size() <= 5
+        && !('verificationScore' in request.resource.data)
+        && !('clientScore' in request.resource.data)
+        && !('expectedAnswer' in request.resource.data)
+        && !('expectedAnswers' in request.resource.data)
+        && get(/databases/$(database)/documents/reports/$(request.resource.data.reportId)).data.type == 'found'
+        && get(/databases/$(database)/documents/reports/$(request.resource.data.reportId)).data.status == 'open'
+        && get(/databases/$(database)/documents/reports/$(request.resource.data.reportId)).data.activeClaimId == null
+        && get(/databases/$(database)/documents/reports/$(request.resource.data.reportId)).data.reporterId == request.resource.data.finderId;
+
+      allow update: if isSignedIn()
+        && request.resource.data.keys().hasOnly([
+          'reportId',
+          'finderId',
+          'claimantId',
+          'claimantDisplayName',
+          'status',
+          'answers',
+          'claimantNote',
+          'followUpNote',
+          'reviewerNote',
+          'reviewMode',
+          'createdAt',
+          'updatedAt'
+        ])
+        && request.resource.data.claimantId == resource.data.claimantId
+        && request.resource.data.finderId == resource.data.finderId
+        && request.resource.data.reportId == resource.data.reportId
+        && request.resource.data.reviewMode == 'manual_finder_review'
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (
+          (
+            resource.data.finderId == request.auth.uid
+            && !(resource.data.status in ['rejected', 'returned'])
+            && request.resource.data.status in [
+              'under_review',
+              'additional_info_needed',
+              'approved',
+              'rejected',
+              'returned'
+            ]
+          )
+          || (
+            resource.data.claimantId == request.auth.uid
+            && resource.data.status == 'additional_info_needed'
+            && request.resource.data.status == 'under_review'
+            && request.resource.data.reviewerNote == resource.data.reviewerNote
+            && request.resource.data.answers == resource.data.answers
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // In-app notifications: strictly readable and updatable only by recipientId
+    match /notifications/{notificationId} {
+      allow read: if isSignedIn()
+        && resource.data.recipientId == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly([
+          'recipientId',
+          'actorId',
+          'type',
+          'title',
+          'message',
+          'reportId',
+          'claimId',
+          'read',
+          'createdAt'
+        ])
+        && request.resource.data.actorId == request.auth.uid
+        && request.resource.data.read == false
+        && request.resource.data.type in [
+          'potential_match',
+          'claim_received',
+          'verification_status',
+          'recovery_confirmed'
+        ]
+        && (
+          (
+            request.resource.data.type == 'potential_match'
+            && request.resource.data.recipientId == request.auth.uid
+          )
+          || (
+            request.resource.data.type == 'claim_received'
+            && request.resource.data.claimId is string
+            && get(/databases/$(database)/documents/claims/$(request.resource.data.claimId)).data.claimantId == request.auth.uid
+            && get(/databases/$(database)/documents/claims/$(request.resource.data.claimId)).data.finderId == request.resource.data.recipientId
+          )
+          || (
+            request.resource.data.type in ['verification_status', 'recovery_confirmed']
+            && request.resource.data.claimId is string
+            && get(/databases/$(database)/documents/claims/$(request.resource.data.claimId)).data.finderId == request.auth.uid
+            && get(/databases/$(database)/documents/claims/$(request.resource.data.claimId)).data.claimantId == request.resource.data.recipientId
+          )
+        );
+
+      allow update: if isSignedIn()
+        && resource.data.recipientId == request.auth.uid
+        && request.resource.data.recipientId == resource.data.recipientId
+        && request.resource.data.actorId == resource.data.actorId
+        && request.resource.data.type == resource.data.type
+        && request.resource.data.reportId == resource.data.reportId
+        && request.resource.data.claimId == resource.data.claimId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.read is bool;
+
+      allow delete: if isSignedIn()
+        && resource.data.recipientId == request.auth.uid;
+    }
+
+    // Deny all other paths by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

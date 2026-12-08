@@ -1,0 +1,28 @@
+# Dependencies & build output
+node_modules/
+dist/
+dist-ssr/
+coverage/
+*.local
+
+# Environment & secrets (NEVER commit .env files)
+.env
+.env.*
+!.env.example
+
+# Firebase local cache & debug logs
+.firebase/
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+storage-debug.log
+
+# Editor & OS noise
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
+*.tsbuildinfo
+build/
+*.tmp
+*.bak
